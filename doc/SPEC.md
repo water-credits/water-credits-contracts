@@ -399,6 +399,10 @@ queried or listed by any caller.
 Project IDs are derived with the same canonical scheme the factory uses — see
 [§2.5 Project ID derivation](#project-id-derivation).
 
+`list_all` is capped at the first 100 entries (silent truncation when more
+projects exist). Production callers must use `list_paginated(offset, limit)`
+for full iteration over the registry.
+
 ---
 
 ### 2.5 credit_factory

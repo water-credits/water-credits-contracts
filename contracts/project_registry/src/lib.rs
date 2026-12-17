@@ -252,12 +252,12 @@ impl ProjectRegistry {
             .publish((EVENT_AUTH_CALLER_SET,), (caller, authorized));
     }
 
-    /// List registered projects with pagination.
-    /// `offset` is the zero-based start position; `limit` is the max entries to return.
+    /// Returns up to 100 entries. Use `list_paginated` for full iteration.
     pub fn list_all(e: Env) -> Vec<ProjectEntry> {
         let total: u64 = e.storage().instance().get(&DataKey::ProjectCount).unwrap();
+        let end = total.min(100);
         let mut projects: Vec<ProjectEntry> = Vec::new(&e);
-        for pos in 0..total {
+        for pos in 0..end {
             let idx_key = DataKey::ProjectIdAt(pos);
             if let Some(id) = e.storage().persistent().get::<_, BytesN<32>>(&idx_key) {
                 let proj_key = DataKey::Project(id);
@@ -471,6 +471,34 @@ mod tests {
         let (_e, _admin, client) = setup();
         let all = client.list_all();
         assert_eq!(all.len(), 0);
+    }
+
+    #[test]
+    fn test_list_all_capped_at_100() {
+        let (e, admin, client) = setup();
+        e.mock_all_auths();
+        let owner = Address::generate(&e);
+        let methodology = String::from_str(&e, "v1");
+        let mut last_id = BytesN::from_array(&e, &[0u8; 32]);
+        for i in 0..101u32 {
+            let name = String::from_str(&e, "Project");
+            last_id = client.register(
+                &admin,
+                &name,
+                &38897700,
+                &(-77036500),
+                &methodology,
+                &owner,
+                &(100 + i as u64),
+            );
+        }
+        assert_eq!(client.count(), 101);
+        assert_eq!(client.list_all().len(), 100);
+
+        // Entry 101 (index 100) remains reachable through list_paginated.
+        let page = client.list_paginated(&100, &1);
+        assert_eq!(page.len(), 1);
+        assert_eq!(page.get(0).unwrap().id, last_id);
     }
 
     #[test]
