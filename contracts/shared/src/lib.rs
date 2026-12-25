@@ -42,7 +42,9 @@ where
 {
     let (threshold, extend_to) = safe_ttl_bounds(e, DEFAULT_TTL_THRESHOLD, DEFAULT_TTL_BUMP);
     if extend_to > 0 {
-        e.storage().persistent().extend_ttl(key, threshold, extend_to);
+        e.storage()
+            .persistent()
+            .extend_ttl(key, threshold, extend_to);
     }
 }
 
@@ -166,11 +168,26 @@ mod tests {
     #[test]
     fn test_methodologies() {
         let e = Env::default();
-        assert!(is_valid_methodology(&e, &String::from_str(&e, "VWBA-2.0-WETLAND")));
-        assert!(is_valid_methodology(&e, &String::from_str(&e, "VWBA-2.0-AGRI-DRIP")));
-        assert!(is_valid_methodology(&e, &String::from_str(&e, "VWBA-2.0-TREATMENT")));
-        assert!(is_valid_methodology(&e, &String::from_str(&e, "VWBA-2.0-RECHARGE")));
-        assert!(!is_valid_methodology(&e, &String::from_str(&e, "CUSTOM-UNVERIFIED")));
+        assert!(is_valid_methodology(
+            &e,
+            &String::from_str(&e, "VWBA-2.0-WETLAND")
+        ));
+        assert!(is_valid_methodology(
+            &e,
+            &String::from_str(&e, "VWBA-2.0-AGRI-DRIP")
+        ));
+        assert!(is_valid_methodology(
+            &e,
+            &String::from_str(&e, "VWBA-2.0-TREATMENT")
+        ));
+        assert!(is_valid_methodology(
+            &e,
+            &String::from_str(&e, "VWBA-2.0-RECHARGE")
+        ));
+        assert!(!is_valid_methodology(
+            &e,
+            &String::from_str(&e, "CUSTOM-UNVERIFIED")
+        ));
     }
 
     #[test]

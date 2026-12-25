@@ -1,5 +1,7 @@
 use credit_token::CreditTokenClient;
-use governance::{Governance, GovernanceAction, GovernanceClient, GovernanceConfig, ProtocolAction};
+use governance::{
+    Governance, GovernanceAction, GovernanceClient, GovernanceConfig, ProtocolAction,
+};
 use mrv_oracle::{MrvOracle, MrvOracleClient, OracleConfig, RevealParams, RoundPhase};
 use project_registry::{ProjectRegistry, ProjectRegistryClient};
 use retirement_registry::{RetirementRegistry, RetirementRegistryClient};
@@ -82,7 +84,16 @@ fn deploy_full_stack() -> (
 
     gov.register_protected_contract(&admin, &orc_id);
 
-    (e, admin, treasury, registry, oracle, retirements, gov, staking_token)
+    (
+        e,
+        admin,
+        treasury,
+        registry,
+        oracle,
+        retirements,
+        gov,
+        staking_token,
+    )
 }
 
 #[test]
@@ -363,8 +374,26 @@ fn test_dispute_upheld_prevents_minting_and_slashes_verifiers() {
     let s1 = BytesN::from_array(&e, &[11u8; 32]);
     let s2 = BytesN::from_array(&e, &[12u8; 32]);
 
-    let c1 = oracle.commitment_hash(&project.id, &round_id, &1, &(500 * ONE_CREDIT), &0, &0, &cid, &s1);
-    let c2 = oracle.commitment_hash(&project.id, &round_id, &1, &(500 * ONE_CREDIT), &0, &0, &cid, &s2);
+    let c1 = oracle.commitment_hash(
+        &project.id,
+        &round_id,
+        &1,
+        &(500 * ONE_CREDIT),
+        &0,
+        &0,
+        &cid,
+        &s1,
+    );
+    let c2 = oracle.commitment_hash(
+        &project.id,
+        &round_id,
+        &1,
+        &(500 * ONE_CREDIT),
+        &0,
+        &0,
+        &cid,
+        &s2,
+    );
     oracle.commit_claim(&v1, &project.id, &round_id, &1, &c1);
     oracle.commit_claim(&v2, &project.id, &round_id, &1, &c2);
 
@@ -477,21 +506,48 @@ fn test_missed_reveal_slashes_non_revealer_and_still_finalizes() {
         &project.id,
         &round_id,
         &1,
-        &oracle.commitment_hash(&project.id, &round_id, &1, &(200 * ONE_CREDIT), &0, &0, &cid, &s1),
+        &oracle.commitment_hash(
+            &project.id,
+            &round_id,
+            &1,
+            &(200 * ONE_CREDIT),
+            &0,
+            &0,
+            &cid,
+            &s1,
+        ),
     );
     oracle.commit_claim(
         &v2,
         &project.id,
         &round_id,
         &1,
-        &oracle.commitment_hash(&project.id, &round_id, &1, &(220 * ONE_CREDIT), &0, &0, &cid, &s2),
+        &oracle.commitment_hash(
+            &project.id,
+            &round_id,
+            &1,
+            &(220 * ONE_CREDIT),
+            &0,
+            &0,
+            &cid,
+            &s2,
+        ),
     );
     oracle.commit_claim(
         &v3_lazy,
         &project.id,
         &round_id,
         &1,
-        &oracle.commitment_hash(&project.id, &round_id, &1, &(210 * ONE_CREDIT), &0, &0, &cid, &s3),
+        &oracle.commitment_hash(
+            &project.id,
+            &round_id,
+            &1,
+            &(210 * ONE_CREDIT),
+            &0,
+            &0,
+            &cid,
+            &s3,
+        ),
     );
 
     e.ledger().set_timestamp(1_750_000_020);

@@ -181,7 +181,10 @@ fn require_minter(e: &Env, caller: &Address) {
 }
 
 fn is_paused(e: &Env) -> bool {
-    e.storage().instance().get(&DataKey::Paused).unwrap_or(false)
+    e.storage()
+        .instance()
+        .get(&DataKey::Paused)
+        .unwrap_or(false)
 }
 
 fn require_not_paused(e: &Env) {
@@ -219,7 +222,13 @@ fn read_allowance_val(e: &Env, from: &Address, spender: &Address) -> AllowanceVa
     }
 }
 
-fn write_allowance(e: &Env, from: &Address, spender: &Address, amount: i128, live_until_ledger: u32) {
+fn write_allowance(
+    e: &Env,
+    from: &Address,
+    spender: &Address,
+    amount: i128,
+    live_until_ledger: u32,
+) {
     let key = DataKey::Allowance(from.clone(), spender.clone());
     let val = AllowanceValue {
         amount,
@@ -836,7 +845,10 @@ mod tests {
             &alice,
             &(100 * ONE_CREDIT),
             &1u64,
-            &String::from_str(&e, "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi"),
+            &String::from_str(
+                &e,
+                "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi",
+            ),
         );
 
         // Interact through Soroban's standard SEP-41 TokenClient!
@@ -848,7 +860,12 @@ mod tests {
         assert_eq!(sep41.balance(&alice), 75 * ONE_CREDIT);
         assert_eq!(sep41.balance(&bob), 25 * ONE_CREDIT);
 
-        sep41.approve(&alice, &spender, &(20 * ONE_CREDIT), &(e.ledger().sequence() + 100));
+        sep41.approve(
+            &alice,
+            &spender,
+            &(20 * ONE_CREDIT),
+            &(e.ledger().sequence() + 100),
+        );
         assert_eq!(sep41.allowance(&alice, &spender), 20 * ONE_CREDIT);
         sep41.transfer_from(&spender, &alice, &bob, &(15 * ONE_CREDIT));
         assert_eq!(sep41.balance(&bob), 40 * ONE_CREDIT);

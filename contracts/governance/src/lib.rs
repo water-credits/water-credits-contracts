@@ -366,10 +366,7 @@ impl Governance {
 
         if (total_votes as u64) >= quorum_needed && (proposal.votes_for as u64) >= approval_needed {
             proposal.status = ProposalStatus::Approved;
-            proposal.timelock_ends_at = e
-                .ledger()
-                .timestamp()
-                .saturating_add(config.timelock_secs);
+            proposal.timelock_ends_at = e.ledger().timestamp().saturating_add(config.timelock_secs);
         }
 
         let status = proposal.status;
@@ -403,10 +400,7 @@ impl Governance {
             && (proposal.votes_for as u64) >= approval_needed
         {
             proposal.status = ProposalStatus::Approved;
-            proposal.timelock_ends_at = e
-                .ledger()
-                .timestamp()
-                .saturating_add(config.timelock_secs);
+            proposal.timelock_ends_at = e.ledger().timestamp().saturating_add(config.timelock_secs);
         } else {
             proposal.status = ProposalStatus::Rejected;
         }
@@ -459,9 +453,8 @@ impl Governance {
                         let target = protected.get(j).unwrap();
                         let args: Vec<Val> = vec![&e, e.current_contract_address().to_val()];
                         if proposal.allow_partial_execution {
-                            let res = e.try_invoke_contract::<(), InvokeError>(
-                                &target, &fn_name, args,
-                            );
+                            let res =
+                                e.try_invoke_contract::<(), InvokeError>(&target, &fn_name, args);
                             if res.is_err() {
                                 all_ok = false;
                             }

@@ -175,7 +175,11 @@ impl ProjectRegistry {
             panic!("annual_cap_m3 must be positive");
         }
 
-        let count: u64 = e.storage().instance().get(&DataKey::ProjectCount).unwrap_or(0);
+        let count: u64 = e
+            .storage()
+            .instance()
+            .get(&DataKey::ProjectCount)
+            .unwrap_or(0);
         let project_id = generate_project_id(
             &e,
             count,
@@ -237,7 +241,11 @@ impl ProjectRegistry {
         e.invoke_contract::<()>(
             &token_address,
             &Symbol::new(&e, "set_retirement_registry"),
-            vec![&e, admin.clone().to_val(), retirement_registry.clone().to_val()],
+            vec![
+                &e,
+                admin.clone().to_val(),
+                retirement_registry.clone().to_val(),
+            ],
         );
         e.invoke_contract::<()>(
             &token_address,
@@ -436,7 +444,10 @@ impl ProjectRegistry {
     }
 
     pub fn project_count(e: Env) -> u64 {
-        e.storage().instance().get(&DataKey::ProjectCount).unwrap_or(0)
+        e.storage()
+            .instance()
+            .get(&DataKey::ProjectCount)
+            .unwrap_or(0)
     }
 
     pub fn get_project(e: Env, project_id: BytesN<32>) -> Option<ProjectInfo> {

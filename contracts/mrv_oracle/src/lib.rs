@@ -373,7 +373,10 @@ fn require_admin(e: &Env, admin: &Address) {
 }
 
 fn is_paused(e: &Env) -> bool {
-    e.storage().instance().get(&DataKey::Paused).unwrap_or(false)
+    e.storage()
+        .instance()
+        .get(&DataKey::Paused)
+        .unwrap_or(false)
 }
 
 fn require_not_paused(e: &Env) {
@@ -424,7 +427,12 @@ fn require_active_verifier(e: &Env, verifier: &Address, config: &OracleConfig) {
     }
 }
 
-fn apply_proportional_slash(e: &Env, verifier: &Address, config: &OracleConfig, reason: u32) -> i128 {
+fn apply_proportional_slash(
+    e: &Env,
+    verifier: &Address,
+    config: &OracleConfig,
+    reason: u32,
+) -> i128 {
     let mut stake = read_stake(e, verifier);
     if stake.amount <= 0 || config.slash_pct_bps == 0 {
         return 0;
@@ -434,7 +442,9 @@ fn apply_proportional_slash(e: &Env, verifier: &Address, config: &OracleConfig, 
         .checked_mul(config.slash_pct_bps as i128)
         .expect("slash overflow")
         / BPS_DENOMINATOR;
-    let clamped = raw.max(config.min_slash_amount).min(config.max_slash_amount);
+    let clamped = raw
+        .max(config.min_slash_amount)
+        .min(config.max_slash_amount);
     let slash_amt = clamped.min(stake.amount);
     if slash_amt <= 0 {
         return 0;
@@ -503,7 +513,9 @@ impl MrvOracle {
         if let Some(g) = pause_guardian {
             e.storage().instance().set(&DataKey::PauseGuardian, &g);
         }
-        e.storage().instance().set(&DataKey::Config, &default_config);
+        e.storage()
+            .instance()
+            .set(&DataKey::Config, &default_config);
         e.storage().instance().set(&DataKey::Paused, &false);
         e.storage()
             .instance()
@@ -1089,11 +1101,7 @@ impl MrvOracle {
     /// Phase 3 (Finalize): Callable by anyone once the challenge window has elapsed
     /// (for `PendingChallenge`) or once `max_reveal_ledgers` has elapsed (to penalize
     /// non-revealers and reject an under-subscribed round).
-    pub fn finalize_round(
-        e: Env,
-        project_id: BytesN<32>,
-        round_id: u64,
-    ) -> Option<VerifiedClaim> {
+    pub fn finalize_round(e: Env, project_id: BytesN<32>, round_id: u64) -> Option<VerifiedClaim> {
         require_not_paused(&e);
         extend_instance_ttl(&e);
         let config = read_config(&e);
@@ -1242,7 +1250,12 @@ impl MrvOracle {
         .publish(e);
     }
 
-    fn penalize_non_revealers(e: &Env, project_id: &BytesN<32>, round_id: u64, config: &OracleConfig) {
+    fn penalize_non_revealers(
+        e: &Env,
+        project_id: &BytesN<32>,
+        round_id: u64,
+        config: &OracleConfig,
+    ) {
         let verifiers = read_verifiers(e);
         for i in 0..verifiers.len() {
             let v = verifiers.get(i).unwrap();

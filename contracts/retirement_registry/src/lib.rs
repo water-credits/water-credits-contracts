@@ -119,7 +119,12 @@ impl RetirementRegistry {
     }
 
     /// Authorize or revoke a credit token contract. Callable by admin or registrar.
-    pub fn set_authorized_caller(e: Env, caller_auth: Address, token_contract: Address, authorized: bool) {
+    pub fn set_authorized_caller(
+        e: Env,
+        caller_auth: Address,
+        token_contract: Address,
+        authorized: bool,
+    ) {
         caller_auth.require_auth();
         let admin = read_admin(&e);
         let registrar: Option<Address> = e.storage().instance().get(&DataKey::Registrar);
@@ -173,10 +178,18 @@ impl RetirementRegistry {
         }
         extend_instance_ttl(&e);
 
-        let total: i128 = e.storage().instance().get(&DataKey::TotalRetired).unwrap_or(0);
+        let total: i128 = e
+            .storage()
+            .instance()
+            .get(&DataKey::TotalRetired)
+            .unwrap_or(0);
         let new_total = total.checked_add(amount).expect("total_retired overflow");
 
-        let count: u64 = e.storage().instance().get(&DataKey::RecordCount).unwrap_or(0);
+        let count: u64 = e
+            .storage()
+            .instance()
+            .get(&DataKey::RecordCount)
+            .unwrap_or(0);
         let record_id = count.checked_add(1).expect("record_count overflow");
         let timestamp = e.ledger().timestamp();
 
@@ -239,8 +252,12 @@ impl RetirementRegistry {
             .set(&b_tot_key, &b_tot.checked_add(amount).expect("overflow"));
         extend_persistent_ttl(&e, &b_tot_key);
 
-        e.storage().instance().set(&DataKey::TotalRetired, &new_total);
-        e.storage().instance().set(&DataKey::RecordCount, &record_id);
+        e.storage()
+            .instance()
+            .set(&DataKey::TotalRetired, &new_total);
+        e.storage()
+            .instance()
+            .set(&DataKey::RecordCount, &record_id);
 
         RetirementRecordedEvent {
             retiree,
@@ -272,11 +289,17 @@ impl RetirementRegistry {
     }
 
     pub fn total_retired(e: Env) -> i128 {
-        e.storage().instance().get(&DataKey::TotalRetired).unwrap_or(0)
+        e.storage()
+            .instance()
+            .get(&DataKey::TotalRetired)
+            .unwrap_or(0)
     }
 
     pub fn record_count(e: Env) -> u64 {
-        e.storage().instance().get(&DataKey::RecordCount).unwrap_or(0)
+        e.storage()
+            .instance()
+            .get(&DataKey::RecordCount)
+            .unwrap_or(0)
     }
 
     pub fn project_total_retired(e: Env, project_id: BytesN<32>) -> i128 {
@@ -413,8 +436,16 @@ mod tests {
         assert_eq!(client.total_retired(), 50 * ONE_CREDIT);
         assert_eq!(client.project_total_retired(&project_id), 50 * ONE_CREDIT);
         assert_eq!(client.basin_total_retired(&basin), 50 * ONE_CREDIT);
-        assert_eq!(client.get_retirements_by_retiree(&retiree, &0, &10).len(), 1);
-        assert_eq!(client.get_retirements_by_project(&project_id, &0, &10).len(), 1);
+        assert_eq!(
+            client.get_retirements_by_retiree(&retiree, &0, &10).len(),
+            1
+        );
+        assert_eq!(
+            client
+                .get_retirements_by_project(&project_id, &0, &10)
+                .len(),
+            1
+        );
         assert_eq!(client.get_retirements_by_basin(&basin, &0, &10).len(), 1);
     }
 }
