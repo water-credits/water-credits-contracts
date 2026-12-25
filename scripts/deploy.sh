@@ -94,7 +94,7 @@ stellar contract invoke --id "$PROJECT_REGISTRY_ID" --network "$NETWORK" --sourc
   --credit_token_wasm_hash "$CREDIT_TOKEN_WASM_HASH" \
   --mrv_oracle "$MRV_ORACLE_ID" \
   --retirement_registry "$RETIREMENT_REGISTRY_ID" \
-  --pause_guardian "$GOVERNANCE_ID"
+  --pause_guardian "\"$GOVERNANCE_ID\""
 
 log "Initializing mrv_oracle..."
 stellar contract invoke --id "$MRV_ORACLE_ID" --network "$NETWORK" --source "$SOURCE_KEY" -- \
@@ -103,7 +103,7 @@ stellar contract invoke --id "$MRV_ORACLE_ID" --network "$NETWORK" --source "$SO
   --project_registry "$PROJECT_REGISTRY_ID" \
   --staking_token "$STAKING_TOKEN" \
   --treasury "$ADMIN_ADDR" \
-  --pause_guardian "$GOVERNANCE_ID"
+  --pause_guardian "\"$GOVERNANCE_ID\""
 
 log "Registering mrv_oracle under governance emergency pause..."
 stellar contract invoke --id "$GOVERNANCE_ID" --network "$NETWORK" --source "$SOURCE_KEY" -- \
