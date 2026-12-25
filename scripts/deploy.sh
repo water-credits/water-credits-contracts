@@ -1,173 +1,142 @@
 #!/usr/bin/env bash
-# deploy.sh — Build and deploy all six water-credits contracts.
+# deploy.sh — Build, deploy, and wire the Water Credits v2.0 Soroban contracts
+# using Stellar CLI 30.x (Protocol 30, wasm32v1-none).
 #
 # Usage:
-#   ./scripts/deploy.sh [--network local|testnet|mainnet] [--source <key-name>]
+#   ./scripts/deploy.sh [--network testnet|local|mainnet] [--source <identity>] [--staking-token <contract-id>]
 #
 # Outputs:
-#   Prints deployed contract addresses to stdout.
-#   Writes contract addresses to .env.deployed in the project root.
-#
-# Requirements:
-#   - soroban-cli 20.0.0+  (cargo install soroban-cli --version 20.0.0)
-#   - rustup target wasm32-unknown-unknown
-#   - A funded Stellar account key registered with `soroban keys generate`
+#   - deployments/<network>.json   (canonical manifest for backend/frontend)
+#   - .env.deployed                (dotenv convenience export)
 
 set -euo pipefail
 
-# ── Defaults ─────────────────────────────────────────────────────────────────
-NETWORK="local"
-SOURCE_KEY="admin-key"
-ENV_FILE=".env.deployed"
+NETWORK="testnet"
+SOURCE_KEY="water-credits-admin"
+STAKING_TOKEN=""
 
-# ── Argument parsing ──────────────────────────────────────────────────────────
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --network)
-      NETWORK="$2"
-      shift 2
-      ;;
-    --source)
-      SOURCE_KEY="$2"
-      shift 2
-      ;;
-    *)
-      echo "Unknown argument: $1" >&2
-      echo "Usage: $0 [--network local|testnet|mainnet] [--source <key-name>]" >&2
-      exit 1
-      ;;
+    --network) NETWORK="$2"; shift 2 ;;
+    --source) SOURCE_KEY="$2"; shift 2 ;;
+    --staking-token) STAKING_TOKEN="$2"; shift 2 ;;
+    *) echo "Unknown arg: $1" >&2; exit 1 ;;
   esac
 done
 
-# ── Validate network ──────────────────────────────────────────────────────────
-case "$NETWORK" in
-  local|testnet|mainnet) ;;
-  *)
-    echo "Error: --network must be one of: local, testnet, mainnet" >&2
-    exit 1
-    ;;
-esac
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
 log()  { echo "[deploy] $*"; }
 fail() { echo "[deploy] ERROR: $*" >&2; exit 1; }
 
-# deploy_contract <wasm-path> → prints contract ID
-deploy_contract() {
-  local wasm_path="$1"
-  local contract_id
+command -v stellar >/dev/null 2>&1 || fail "stellar CLI not found"
+command -v cargo   >/dev/null 2>&1 || fail "cargo not found"
 
-  contract_id=$(soroban contract deploy \
-    --wasm "$wasm_path" \
-    --network "$NETWORK" \
-    --source "$SOURCE_KEY" 2>&1) || fail "Failed to deploy $wasm_path: $contract_id"
+ADMIN_ADDR=$(stellar keys address "$SOURCE_KEY")
+log "Network : $NETWORK"
+log "Admin   : $ADMIN_ADDR ($SOURCE_KEY)"
 
-  echo "$contract_id"
-}
+# Default staking token on testnet = Native XLM Stellar Asset Contract (SAC)
+if [[ -z "$STAKING_TOKEN" ]]; then
+  STAKING_TOKEN=$(stellar contract id asset --asset native --network "$NETWORK")
+fi
+log "Staking : $STAKING_TOKEN"
 
-# ── Pre-flight checks ─────────────────────────────────────────────────────────
-command -v soroban >/dev/null 2>&1 || fail "soroban CLI not found. Install with: cargo install soroban-cli --version 20.0.0"
-command -v cargo   >/dev/null 2>&1 || fail "cargo not found. Install Rust from https://rustup.rs"
+# 1. Build release WASMs via Stellar CLI 30.x (Protocol 30)
+log "Building release WASMs via stellar contract build..."
+WASM_DIR="target/wasms"
+stellar contract build --out-dir "$WASM_DIR"
 
-log "Network  : $NETWORK"
-log "Source   : $SOURCE_KEY"
-log "Env file : $ENV_FILE"
-echo ""
-
-# ── Step 1: Build ─────────────────────────────────────────────────────────────
-log "Building all contracts (wasm32-unknown-unknown, release)..."
-cargo build --target wasm32-unknown-unknown --release \
-  || fail "Cargo build failed."
-
-WASM_DIR="target/wasm32-unknown-unknown/release"
-
-# Verify every expected WASM exists before we start deploying
-EXPECTED_WASMS=(
-  "$WASM_DIR/governance.wasm"
-  "$WASM_DIR/project_registry.wasm"
-  "$WASM_DIR/retirement_registry.wasm"
-  "$WASM_DIR/credit_token.wasm"
-  "$WASM_DIR/credit_factory.wasm"
-  "$WASM_DIR/verification_oracle.wasm"
-)
-for wasm in "${EXPECTED_WASMS[@]}"; do
-  [[ -f "$wasm" ]] || fail "Expected WASM not found after build: $wasm"
-done
-log "All WASM artifacts present."
-echo ""
-
-# ── Step 2: Deploy (order matters — dependents last) ─────────────────────────
-# Order:
-#   1. governance           (no runtime dependencies)
-#   2. project_registry     (no runtime dependencies)
-#   3. retirement_registry  (no runtime dependencies)
-#   4. credit_token         (reference WASM; also installed for its hash)
-#   5. credit_factory       (needs credit_token WASM hash)
-#   6. verification_oracle  (needs credit_factory address)
-
-log "Deploying governance..."
-GOVERNANCE_ID=$(deploy_contract "$WASM_DIR/governance.wasm")
-log "  governance            → $GOVERNANCE_ID"
-
-log "Deploying project_registry..."
-PROJECT_REGISTRY_ID=$(deploy_contract "$WASM_DIR/project_registry.wasm")
-log "  project_registry      → $PROJECT_REGISTRY_ID"
-
-log "Deploying retirement_registry..."
-RETIREMENT_REGISTRY_ID=$(deploy_contract "$WASM_DIR/retirement_registry.wasm")
-log "  retirement_registry   → $RETIREMENT_REGISTRY_ID"
-
-log "Deploying credit_token (reference instance)..."
-CREDIT_TOKEN_ID=$(deploy_contract "$WASM_DIR/credit_token.wasm")
-log "  credit_token          → $CREDIT_TOKEN_ID"
-
-log "Installing credit_token WASM to obtain its hash (used by factory)..."
-CREDIT_TOKEN_WASM_HASH=$(soroban contract install \
+# 2. Upload credit_token WASM for factory deployment
+log "Installing credit_token WASM..."
+CREDIT_TOKEN_WASM_HASH=$(stellar contract upload \
   --wasm "$WASM_DIR/credit_token.wasm" \
   --network "$NETWORK" \
-  --source "$SOURCE_KEY" 2>&1) \
-  || fail "Failed to install credit_token WASM: $CREDIT_TOKEN_WASM_HASH"
-log "  credit_token WASM hash → $CREDIT_TOKEN_WASM_HASH"
+  --source "$SOURCE_KEY" | tail -n 1)
+log "  credit_token wasm hash -> $CREDIT_TOKEN_WASM_HASH"
 
-log "Deploying credit_factory..."
-CREDIT_FACTORY_ID=$(deploy_contract "$WASM_DIR/credit_factory.wasm")
-log "  credit_factory        → $CREDIT_FACTORY_ID"
+deploy() {
+  stellar contract deploy \
+    --wasm "$1" \
+    --network "$NETWORK" \
+    --source "$SOURCE_KEY" | tail -n 1
+}
 
-log "Deploying verification_oracle..."
-VERIFICATION_ORACLE_ID=$(deploy_contract "$WASM_DIR/verification_oracle.wasm")
-log "  verification_oracle   → $VERIFICATION_ORACLE_ID"
+log "Deploying core contracts..."
+GOVERNANCE_ID=$(deploy "$WASM_DIR/governance.wasm")
+log "  governance          -> $GOVERNANCE_ID"
 
-echo ""
+RETIREMENT_REGISTRY_ID=$(deploy "$WASM_DIR/retirement_registry.wasm")
+log "  retirement_registry -> $RETIREMENT_REGISTRY_ID"
 
-# ── Step 3: Write .env.deployed ───────────────────────────────────────────────
-log "Writing contract addresses to $ENV_FILE..."
-cat > "$ENV_FILE" <<EOF
-# Auto-generated by scripts/deploy.sh on $(date -u +"%Y-%m-%dT%H:%M:%SZ")
-# Network: $NETWORK
+PROJECT_REGISTRY_ID=$(deploy "$WASM_DIR/project_registry.wasm")
+log "  project_registry    -> $PROJECT_REGISTRY_ID"
 
-NETWORK=$NETWORK
-SOURCE_KEY=$SOURCE_KEY
+MRV_ORACLE_ID=$(deploy "$WASM_DIR/mrv_oracle.wasm")
+log "  mrv_oracle          -> $MRV_ORACLE_ID"
 
-GOVERNANCE_ID=$GOVERNANCE_ID
-PROJECT_REGISTRY_ID=$PROJECT_REGISTRY_ID
-RETIREMENT_REGISTRY_ID=$RETIREMENT_REGISTRY_ID
-CREDIT_TOKEN_ID=$CREDIT_TOKEN_ID
-CREDIT_TOKEN_WASM_HASH=$CREDIT_TOKEN_WASM_HASH
-CREDIT_FACTORY_ID=$CREDIT_FACTORY_ID
-VERIFICATION_ORACLE_ID=$VERIFICATION_ORACLE_ID
+# 3. Initialize & wire contracts atomically
+log "Initializing governance..."
+stellar contract invoke --id "$GOVERNANCE_ID" --network "$NETWORK" --source "$SOURCE_KEY" -- \
+  initialize \
+  --admin "$ADMIN_ADDR" \
+  --members "[\"$ADMIN_ADDR\"]" \
+  --config '{"voting_period_secs":600,"timelock_secs":60,"quorum_bps":5000,"approval_threshold_bps":5000}'
+
+log "Initializing retirement_registry & authorizing project_registry as registrar..."
+stellar contract invoke --id "$RETIREMENT_REGISTRY_ID" --network "$NETWORK" --source "$SOURCE_KEY" -- \
+  initialize --admin "$ADMIN_ADDR"
+stellar contract invoke --id "$RETIREMENT_REGISTRY_ID" --network "$NETWORK" --source "$SOURCE_KEY" -- \
+  set_registrar --admin "$ADMIN_ADDR" --registrar "$PROJECT_REGISTRY_ID"
+
+log "Initializing project_registry..."
+stellar contract invoke --id "$PROJECT_REGISTRY_ID" --network "$NETWORK" --source "$SOURCE_KEY" -- \
+  initialize \
+  --admin "$ADMIN_ADDR" \
+  --credit_token_wasm_hash "$CREDIT_TOKEN_WASM_HASH" \
+  --mrv_oracle "$MRV_ORACLE_ID" \
+  --retirement_registry "$RETIREMENT_REGISTRY_ID" \
+  --pause_guardian "$GOVERNANCE_ID"
+
+log "Initializing mrv_oracle..."
+stellar contract invoke --id "$MRV_ORACLE_ID" --network "$NETWORK" --source "$SOURCE_KEY" -- \
+  initialize \
+  --admin "$ADMIN_ADDR" \
+  --project_registry "$PROJECT_REGISTRY_ID" \
+  --staking_token "$STAKING_TOKEN" \
+  --treasury "$ADMIN_ADDR" \
+  --pause_guardian "$GOVERNANCE_ID"
+
+log "Registering mrv_oracle under governance emergency pause..."
+stellar contract invoke --id "$GOVERNANCE_ID" --network "$NETWORK" --source "$SOURCE_KEY" -- \
+  register_protected_contract --admin "$ADMIN_ADDR" --contract_addr "$MRV_ORACLE_ID"
+
+# 4. Write deployment manifests
+mkdir -p deployments
+DEPLOYED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+cat > "deployments/${NETWORK}.json" <<EOF
+{
+  "network": "$NETWORK",
+  "deployedAt": "$DEPLOYED_AT",
+  "admin": "$ADMIN_ADDR",
+  "stakingToken": "$STAKING_TOKEN",
+  "creditTokenWasmHash": "$CREDIT_TOKEN_WASM_HASH",
+  "contracts": {
+    "governance": "$GOVERNANCE_ID",
+    "retirementRegistry": "$RETIREMENT_REGISTRY_ID",
+    "projectRegistry": "$PROJECT_REGISTRY_ID",
+    "mrvOracle": "$MRV_ORACLE_ID"
+  }
+}
 EOF
 
-echo ""
-log "────────────────────────────────────────────"
-log "Deployment complete."
-log ""
-log "  governance            $GOVERNANCE_ID"
-log "  project_registry      $PROJECT_REGISTRY_ID"
-log "  retirement_registry   $RETIREMENT_REGISTRY_ID"
-log "  credit_token          $CREDIT_TOKEN_ID"
-log "  credit_token wasm     $CREDIT_TOKEN_WASM_HASH"
-log "  credit_factory        $CREDIT_FACTORY_ID"
-log "  verification_oracle   $VERIFICATION_ORACLE_ID"
-log ""
-log "Addresses saved to $ENV_FILE"
-log "────────────────────────────────────────────"
+cat > .env.deployed <<EOF
+NETWORK=$NETWORK
+ADMIN_ADDRESS=$ADMIN_ADDR
+STAKING_TOKEN_ID=$STAKING_TOKEN
+CREDIT_TOKEN_WASM_HASH=$CREDIT_TOKEN_WASM_HASH
+GOVERNANCE_ID=$GOVERNANCE_ID
+RETIREMENT_REGISTRY_ID=$RETIREMENT_REGISTRY_ID
+PROJECT_REGISTRY_ID=$PROJECT_REGISTRY_ID
+MRV_ORACLE_ID=$MRV_ORACLE_ID
+EOF
+
+log "Deployment manifest written to deployments/${NETWORK}.json"

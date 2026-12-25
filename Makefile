@@ -1,24 +1,11 @@
-CONTRACTS = credit_factory credit_token verification_oracle retirement_registry project_registry governance credit_bridge
-WASM_DIR = target/wasm32-unknown-unknown/release
+CONTRACTS = credit_token project_registry mrv_oracle retirement_registry governance
 
-.PHONY: build fix-wasm test lint fmt
+.PHONY: build test lint fmt
 
 build:
-	for contract in $(CONTRACTS); do \
-		cargo build --target wasm32-unknown-unknown --release -p $$contract; \
-	done
-	$(MAKE) fix-wasm
+	stellar contract build --out-dir target/wasms
 
-fix-wasm:
-	for contract in $(CONTRACTS); do \
-		wasm-tools print $(WASM_DIR)/$$contract.wasm \
-			| wasm-tools parse -o $(WASM_DIR)/$$contract.wasm -; \
-		wasm-tools strip -d 'target_features' \
-			-o $(WASM_DIR)/$$contract.wasm \
-			$(WASM_DIR)/$$contract.wasm; \
-	done
-
-test: build
+test:
 	cargo test --workspace -- --nocapture
 
 lint:

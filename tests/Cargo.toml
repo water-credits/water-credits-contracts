@@ -1,39 +1,26 @@
 [package]
 name = "tests"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
 
 [features]
 testutils = [
     "soroban-sdk/testutils",
     "credit_token/testutils",
-    "credit_factory/testutils",
-    "verification_oracle/testutils",
-    "retirement_registry/testutils",
     "project_registry/testutils",
+    "mrv_oracle/testutils",
+    "retirement_registry/testutils",
     "governance/testutils",
-    "credit_marketplace/testutils",
-    "credit_bridge/testutils",
 ]
 
 [dependencies]
 credit_token = { path = "../contracts/credit_token", features = ["testutils"] }
-credit_factory = { path = "../contracts/credit_factory", features = ["testutils"] }
-verification_oracle = { path = "../contracts/verification_oracle", features = ["testutils"] }
-retirement_registry = { path = "../contracts/retirement_registry", features = ["testutils"] }
 project_registry = { path = "../contracts/project_registry", features = ["testutils"] }
+mrv_oracle = { path = "../contracts/mrv_oracle", features = ["testutils"] }
+retirement_registry = { path = "../contracts/retirement_registry", features = ["testutils"] }
 governance = { path = "../contracts/governance", features = ["testutils"] }
-credit_marketplace = { path = "../contracts/credit_marketplace", features = ["testutils"] }
-credit_bridge = { path = "../contracts/credit_bridge", features = ["testutils"] }
 shared = { path = "../contracts/shared" }
-soroban-sdk = { version = "20.0.0", features = ["testutils"] }
-ed25519-dalek = { version = "2.0.0", features = ["rand_core"] }
-
-[build-dependencies]
-# Used by build.rs to normalize the credit_token WASM encoding for the
-# protocol-20 VM (library equivalent of the Makefile's `fix-wasm` target).
-wat = "=1.212.0"
-wasmprinter = "=0.212.0"
+soroban-sdk = { workspace = true, features = ["testutils"] }
 
 [lib]
 doctest = false
