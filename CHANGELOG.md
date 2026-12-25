@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-25
+
+### Added
+- **Stellar Protocol 30 & `soroban-sdk 30.1.0` upgrade** targeting `wasm32v1-none` via `stellar contract build` (eliminating all local `.patches/` and `wasm-tools` workarounds).
+- **Strict SEP-41 compliance** in `credit_token` via `soroban_sdk::token::TokenInterface` (`allowance`, `approve`, `balance`, `transfer` with `MuxedAddress`, `transfer_from`, `burn`, `burn_from`, `decimals`, `name`, `symbol`) + `mint_verified(evidence_cid)` and non-custodial `retire()`.
+- **Unified `project_registry`** merging `credit_factory` and `project_registry` into a single source of truth with HydroBASINS indexing, WRI VWBA v2.0 methodology validation (`VWBA-2.0-WETLAND`, `VWBA-2.0-AGRI-DRIP`, `VWBA-2.0-TREATMENT`, `VWBA-2.0-RECHARGE`), and atomic SEP-41 token deployment + `retirement_registry` authorization.
+- **VWBA v2.0 `mrv_oracle`** replacing `verification_oracle` with commit-reveal-only MRV claims, IPFS `evidence_cid` consensus, configurable challenge/dispute window, fraud resolution, and SEP-41 stake slashing.
+- **Watershed basin accounting** in `retirement_registry` (`basin_total_retired`, `get_retirements_by_basin`, `registrar` role).
+- **Network-safe TTL helpers** in `shared` clamped to `e.storage().max_ttl()` (replacing out-of-range 10-year TTL constants).
+- **Modern `#[contractevent]` schemas** across all contracts (zero deprecation warnings).
+- **Live Stellar Testnet Protocol 30 deployment manifest** (`deployments/testnet.json`) and end-to-end pilot proof script (`scripts/pilot_demo_testnet.sh`).
+
+### Removed
+- `contracts/credit_bridge` and `contracts/evm` (bespoke relayer EVM bridge).
+- `contracts/credit_marketplace` (siloed orderbook replaced by Stellar native SEP-41 DEX/Soroswap composability).
+- `contracts/credit_factory` (merged into `project_registry`).
+- `contracts/verification_oracle` (replaced by `mrv_oracle` and legacy hardcoded `flow / 10` formula removed).
+- `.patches/` local crate overrides and `TOKEN_WEIGHTED_VOTING_PLAN.md`.
+
+## [1.x Archive]
+
 ### Added
 
 - `verification_oracle`: `get_result_summaries(project_id, offset, limit)` pages over verification history as four-field `VerificationSummary` entries (`total_credits`, `credits_minted`, `oracle_count`, `finalized_at`) instead of full `VerificationResult` structs. Timeline views in dashboards and indexers previously had to deserialize a 10-field result — including a 32-byte `project_id` — for every entry they paged over just to read credit totals and timestamps. Summaries are written to a new `ResultSummaryAt(project_id, position)` key alongside `ResultAt` on every finalization, under the same 10-year retention TTL; `get_result_history` is unchanged
