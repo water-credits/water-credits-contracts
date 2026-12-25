@@ -37,6 +37,13 @@ pub struct CallerAuthorizedEvent {
     pub authorized: bool,
 }
 
+#[contractevent(topics = ["contract_upgraded"])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContractUpgradedEvent {
+    pub admin: Address,
+    pub new_wasm_hash: BytesN<32>,
+}
+
 // ── Data Types ──
 
 #[contracttype]
@@ -112,6 +119,18 @@ impl RetirementRegistry {
         require_admin(&e, &admin);
         e.storage().instance().set(&DataKey::Registrar, &registrar);
         extend_instance_ttl(&e);
+    }
+
+    pub fn upgrade(e: Env, admin: Address, new_wasm_hash: BytesN<32>) {
+        require_admin(&e, &admin);
+        extend_instance_ttl(&e);
+        e.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash.clone()));
+        ContractUpgradedEvent {
+            admin,
+            new_wasm_hash,
+        }
+        .publish(&e);
     }
 
     pub fn registrar(e: Env) -> Option<Address> {

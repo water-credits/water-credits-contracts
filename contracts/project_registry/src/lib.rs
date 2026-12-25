@@ -57,6 +57,13 @@ pub struct ProjectCapUpdatedEvent {
     pub new_annual_cap_m3: i128,
 }
 
+#[contractevent(topics = ["contract_upgraded"])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContractUpgradedEvent {
+    pub admin: Address,
+    pub new_wasm_hash: BytesN<32>,
+}
+
 // ── Storage Keys ──
 
 #[contracttype]
@@ -424,6 +431,18 @@ impl ProjectRegistry {
         require_admin(&e, &admin);
         e.storage().instance().set(&DataKey::MrvOracle, &mrv_oracle);
         extend_instance_ttl(&e);
+    }
+
+    pub fn upgrade(e: Env, admin: Address, new_wasm_hash: BytesN<32>) {
+        require_admin(&e, &admin);
+        extend_instance_ttl(&e);
+        e.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash.clone()));
+        ContractUpgradedEvent {
+            admin,
+            new_wasm_hash,
+        }
+        .publish(&e);
     }
 
     // ── Read-Only Queries ──

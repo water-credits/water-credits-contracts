@@ -3,8 +3,8 @@
 
 use shared::{extend_instance_ttl, extend_persistent_ttl};
 use soroban_sdk::{
-    contract, contractevent, contractimpl, contracttype, vec, Address, Env, InvokeError, String,
-    Symbol, Val, Vec,
+    contract, contractevent, contractimpl, contracttype, vec, Address, BytesN, Env, InvokeError,
+    String, Symbol, Val, Vec,
 };
 
 #[cfg(test)]
@@ -57,6 +57,13 @@ pub struct MemberChangedEvent {
     #[topic]
     pub member: Address,
     pub added: bool,
+}
+
+#[contractevent(topics = ["contract_upgraded"])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContractUpgradedEvent {
+    pub admin: Address,
+    pub new_wasm_hash: BytesN<32>,
 }
 
 // ── Data Types ──
@@ -511,6 +518,18 @@ impl Governance {
         e.storage().persistent().set(&key, &proposal);
         extend_persistent_ttl(&e, &key);
         ProposalCancelledEvent { proposal_id }.publish(&e);
+    }
+
+    pub fn upgrade(e: Env, admin: Address, new_wasm_hash: BytesN<32>) {
+        require_admin(&e, &admin);
+        extend_instance_ttl(&e);
+        e.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash.clone()));
+        ContractUpgradedEvent {
+            admin,
+            new_wasm_hash,
+        }
+        .publish(&e);
     }
 
     // ── Read-Only Queries ──

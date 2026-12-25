@@ -205,13 +205,13 @@ Canonical manifest: [deployments/testnet.json](deployments/testnet.json)
 
 | Component | Stellar Testnet Contract ID | Explorer |
 |---|---|---|
-| `project_registry` | `CBX5IXMOAV535OLJ66QZCCX6KYA2WK4WFA4K67XURQMJP753SRO5Z4YX` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CBX5IXMOAV535OLJ66QZCCX6KYA2WK4WFA4K67XURQMJP753SRO5Z4YX) |
-| `mrv_oracle` | `CAIK5VBCEZWMAXQNPID75XPBTWKTUMIFD5664I2LRJDCX4QSRFFQLTEP` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CAIK5VBCEZWMAXQNPID75XPBTWKTUMIFD5664I2LRJDCX4QSRFFQLTEP) |
-| `retirement_registry` | `CA3RE47ONAU2JBL4YKIEPQCMSXZEETBY2DGRXREGP4B6LHCVQK4CYFN4` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CA3RE47ONAU2JBL4YKIEPQCMSXZEETBY2DGRXREGP4B6LHCVQK4CYFN4) |
-| `governance` | `CDBGDYJT2GHTGDBZEKYU6BL3KXKBEEH7A3ITPBPSYV3KNBZ4TKOJPUHN` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CDBGDYJT2GHTGDBZEKYU6BL3KXKBEEH7A3ITPBPSYV3KNBZ4TKOJPUHN) |
-| Pilot SEP-41 Token (`VWBC-TANA26`) | `CD3HQKO3N34UN6EAPNBDK45ILACB7M4GUQ7MHBB3MKWHEMJDCSAHVXN7` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CD3HQKO3N34UN6EAPNBDK45ILACB7M4GUQ7MHBB3MKWHEMJDCSAHVXN7) |
+| `project_registry` | `CDFP677Y43UZOPAWTLY5CDR7X44PITJESAAIQRV3MUH3C4HPIRODWQ6I` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CDFP677Y43UZOPAWTLY5CDR7X44PITJESAAIQRV3MUH3C4HPIRODWQ6I) |
+| `mrv_oracle` | `CDY2Q4I27MHWWN4754KILYKTEJWKIVOOZPIYLOX6KFFVWQJP722BFTEX` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CDY2Q4I27MHWWN4754KILYKTEJWKIVOOZPIYLOX6KFFVWQJP722BFTEX) |
+| `retirement_registry` | `CDDQB2KQ5DH455FNLIR3BK35A244JDK5DWO2RQCNU5H5Q4PJDSCXP2GO` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CDDQB2KQ5DH455FNLIR3BK35A244JDK5DWO2RQCNU5H5Q4PJDSCXP2GO) |
+| `governance` | `CAOLTCDKPCTZCIHCHGVOPPFKL3KBBIOTSYVWZTOYRAYCSXKPSOJZXO63` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CAOLTCDKPCTZCIHCHGVOPPFKL3KBBIOTSYVWZTOYRAYCSXKPSOJZXO63) |
+| Pilot SEP-41 Token (`VWBC-TANA26`, v2.0.0 pilot) | `CD3HQKO3N34UN6EAPNBDK45ILACB7M4GUQ7MHBB3MKWHEMJDCSAHVXN7` | [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CD3HQKO3N34UN6EAPNBDK45ILACB7M4GUQ7MHBB3MKWHEMJDCSAHVXN7) |
 
-### Verified End-to-End Testnet Pilot Proof (`Tana Basin Wetland Restoration 2026`)
+### Verified End-to-End Testnet Pilot Proof (`Tana Basin Wetland Restoration 2026`, initial v2.0.0 deployment)
 - **Project Registration & Atomic SEP-41 Token Deployment:** [`b814d071...`](https://stellar.expert/explorer/testnet/tx/b814d0712122f89478db1c0acb099286958c51667b0b7c3b1cfff20cb13a1526) (`HydroBASINS: HB06-1060000010`, `VWBA-2.0-WETLAND`)
 - **MRV Commit → Reveal → Challenge Window → Auto-Mint:** `125.0000000 VWBC-TANA26` (`125 m³` + `46 kg` N / `3.5 kg` P co-benefits, IPFS CID `bafybeivwbatanabasin2026q1evidence`)
 - **Non-Custodial Retirement & Watershed Certificate (#1):** [`4b307c89...`](https://stellar.expert/explorer/testnet/tx/4b307c892f381c2b87b797b23c7ba9971d3653ac82438293d53743a44b6a019e) (`25.0000000 VWBC-TANA26` retired for `"Pilot ESG Buyer - Global Cloud Corp"`)

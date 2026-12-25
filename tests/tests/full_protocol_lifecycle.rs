@@ -614,3 +614,546 @@ fn test_rejects_unrecognized_methodology() {
         &(100 * ONE_CREDIT),
     );
 }
+
+#[test]
+#[should_panic(expected = "project already has an active MRV round")]
+fn test_rejects_concurrent_active_mrv_round() {
+    let (e, admin, _treasury, registry, oracle, _retirements, _gov, _staking_token) =
+        deploy_full_stack();
+    let owner = Address::generate(&e);
+    let project = registry.register_project(
+        &admin,
+        &String::from_str(&e, "Concurrent Round Basin"),
+        &String::from_str(&e, "VWBC-CONC26"),
+        &String::from_str(&e, "HB06-1060000300"),
+        &0,
+        &0,
+        &String::from_str(&e, "VWBA-2.0-WETLAND"),
+        &String::from_str(&e, "bafybeiconc"),
+        &owner,
+        &100,
+        &2026,
+        &(5_000 * ONE_CREDIT),
+    );
+    registry.update_status(&admin, &project.id, &String::from_str(&e, "active"));
+    let meth_hash = BytesN::from_array(&e, &[1u8; 32]);
+    let round_id = oracle.open_round(
+        &admin,
+        &project.id,
+        &1_750_000_000,
+        &1_750_086_400,
+        &meth_hash,
+    );
+    assert_eq!(oracle.get_active_round(&project.id), Some(round_id));
+    oracle.open_round(
+        &admin,
+        &project.id,
+        &1_750_086_400,
+        &1_750_172_800,
+        &meth_hash,
+    );
+}
+
+#[test]
+#[should_panic(expected = "overlapping MRV reporting period")]
+fn test_rejects_overlapping_mrv_reporting_period() {
+    let (e, admin, _treasury, registry, oracle, _retirements, _gov, staking_token) =
+        deploy_full_stack();
+    let owner = Address::generate(&e);
+    let project = registry.register_project(
+        &admin,
+        &String::from_str(&e, "Overlap Basin"),
+        &String::from_str(&e, "VWBC-OVLP26"),
+        &String::from_str(&e, "HB06-1060000301"),
+        &0,
+        &0,
+        &String::from_str(&e, "VWBA-2.0-WETLAND"),
+        &String::from_str(&e, "bafybeiovlp"),
+        &owner,
+        &100,
+        &2026,
+        &(5_000 * ONE_CREDIT),
+    );
+    registry.update_status(&admin, &project.id, &String::from_str(&e, "active"));
+
+    let mut cfg = oracle.get_config();
+    cfg.min_verifiers = 1;
+    cfg.min_stake = 10 * ONE_CREDIT;
+    cfg.commit_phase_secs = 10;
+    cfg.challenge_window_secs = 10;
+    oracle.update_config(&admin, &cfg);
+
+    let sac_admin = StellarAssetClient::new(&e, &staking_token);
+    let v1 = Address::generate(&e);
+    sac_admin.mint(&v1, &(50 * ONE_CREDIT));
+    oracle.stake(&v1, &(50 * ONE_CREDIT));
+    oracle.add_verifier(&admin, &v1);
+
+    let meth_hash = BytesN::from_array(&e, &[2u8; 32]);
+    let r1 = oracle.open_round(&v1, &project.id, &1_750_000_000, &1_750_086_400, &meth_hash);
+    let cid = String::from_str(&e, "bafybeiperiod1");
+    let salt = BytesN::from_array(&e, &[7u8; 32]);
+    let c1 = oracle.commitment_hash(
+        &project.id,
+        &r1,
+        &1,
+        &(50 * ONE_CREDIT),
+        &0,
+        &0,
+        &cid,
+        &salt,
+    );
+    oracle.commit_claim(&v1, &project.id, &r1, &1, &c1);
+    e.ledger().set_timestamp(1_750_000_020);
+    oracle.begin_reveal(&project.id, &r1);
+    e.ledger().set_sequence_number(102);
+    oracle.reveal_claim(
+        &v1,
+        &project.id,
+        &r1,
+        &RevealParams {
+            nonce: 1,
+            net_additional_m3: 50 * ONE_CREDIT,
+            nitrogen_removed_g: 0,
+            phosphorus_removed_g: 0,
+            evidence_cid: cid,
+            salt,
+        },
+    );
+    e.ledger().set_timestamp(1_750_000_050);
+    oracle.finalize_round(&project.id, &r1);
+    assert_eq!(oracle.get_active_round(&project.id), None);
+    assert_eq!(
+        oracle.get_last_finalized_period_end(&project.id),
+        1_750_086_400
+    );
+
+    // Attempt overlapping period starting 1 second before last finalized period_end
+    oracle.open_round(&v1, &project.id, &1_750_086_399, &1_750_172_800, &meth_hash);
+}
+
+#[test]
+fn test_allows_contiguous_period_and_retry_after_rejection() {
+    let (e, admin, _treasury, registry, oracle, _retirements, _gov, staking_token) =
+        deploy_full_stack();
+    let owner = Address::generate(&e);
+    let challenger = Address::generate(&e);
+    let project = registry.register_project(
+        &admin,
+        &String::from_str(&e, "Retry Basin"),
+        &String::from_str(&e, "VWBC-RTRY26"),
+        &String::from_str(&e, "HB06-1060000302"),
+        &0,
+        &0,
+        &String::from_str(&e, "VWBA-2.0-WETLAND"),
+        &String::from_str(&e, "bafybeirtry"),
+        &owner,
+        &100,
+        &2026,
+        &(5_000 * ONE_CREDIT),
+    );
+    registry.update_status(&admin, &project.id, &String::from_str(&e, "active"));
+
+    let mut cfg = oracle.get_config();
+    cfg.min_verifiers = 1;
+    cfg.min_stake = 10 * ONE_CREDIT;
+    cfg.commit_phase_secs = 10;
+    cfg.challenge_window_secs = 60;
+    oracle.update_config(&admin, &cfg);
+
+    let sac_admin = StellarAssetClient::new(&e, &staking_token);
+    let v1 = Address::generate(&e);
+    sac_admin.mint(&v1, &(50 * ONE_CREDIT));
+    oracle.stake(&v1, &(50 * ONE_CREDIT));
+    oracle.add_verifier(&admin, &v1);
+
+    let meth_hash = BytesN::from_array(&e, &[3u8; 32]);
+    let cid = String::from_str(&e, "bafybeir1");
+    let salt1 = BytesN::from_array(&e, &[1u8; 32]);
+
+    // Round 1 finalized for [1_750_000_000, 1_750_086_400)
+    let r1 = oracle.open_round(&v1, &project.id, &1_750_000_000, &1_750_086_400, &meth_hash);
+    let c1 = oracle.commitment_hash(
+        &project.id,
+        &r1,
+        &1,
+        &(40 * ONE_CREDIT),
+        &0,
+        &0,
+        &cid,
+        &salt1,
+    );
+    oracle.commit_claim(&v1, &project.id, &r1, &1, &c1);
+    e.ledger().set_timestamp(1_750_000_020);
+    oracle.begin_reveal(&project.id, &r1);
+    e.ledger().set_sequence_number(102);
+    oracle.reveal_claim(
+        &v1,
+        &project.id,
+        &r1,
+        &RevealParams {
+            nonce: 1,
+            net_additional_m3: 40 * ONE_CREDIT,
+            nitrogen_removed_g: 0,
+            phosphorus_removed_g: 0,
+            evidence_cid: cid.clone(),
+            salt: salt1,
+        },
+    );
+    e.ledger().set_timestamp(1_750_000_100);
+    oracle.finalize_round(&project.id, &r1);
+
+    // Round 2 contiguous period [1_750_086_400, 1_750_172_800) gets disputed & rejected
+    let r2 = oracle.open_round(&v1, &project.id, &1_750_086_400, &1_750_172_800, &meth_hash);
+    let salt2 = BytesN::from_array(&e, &[2u8; 32]);
+    let c2 = oracle.commitment_hash(
+        &project.id,
+        &r2,
+        &2,
+        &(500 * ONE_CREDIT),
+        &0,
+        &0,
+        &cid,
+        &salt2,
+    );
+    oracle.commit_claim(&v1, &project.id, &r2, &2, &c2);
+    e.ledger().set_timestamp(1_750_000_120);
+    oracle.begin_reveal(&project.id, &r2);
+    e.ledger().set_sequence_number(104);
+    oracle.reveal_claim(
+        &v1,
+        &project.id,
+        &r2,
+        &RevealParams {
+            nonce: 2,
+            net_additional_m3: 500 * ONE_CREDIT,
+            nitrogen_removed_g: 0,
+            phosphorus_removed_g: 0,
+            evidence_cid: cid,
+            salt: salt2,
+        },
+    );
+    oracle.dispute_round(
+        &challenger,
+        &project.id,
+        &r2,
+        &String::from_str(&e, "bafybeidispute"),
+    );
+    oracle.resolve_dispute(&admin, &project.id, &r2, &true, &false);
+    assert_eq!(oracle.get_active_round(&project.id), None);
+    assert_eq!(
+        oracle.get_last_finalized_period_end(&project.id),
+        1_750_086_400
+    );
+
+    // Round 3 can retry the exact same period after Round 2 was rejected
+    let r3 = oracle.open_round(&v1, &project.id, &1_750_086_400, &1_750_172_800, &meth_hash);
+    assert_eq!(r3, 3);
+    assert_eq!(oracle.get_active_round(&project.id), Some(3));
+}
+
+#[test]
+fn test_outlier_excluded_and_slashed_when_inliers_meet_quorum() {
+    let (e, admin, treasury, registry, oracle, _retirements, _gov, staking_token) =
+        deploy_full_stack();
+    let owner = Address::generate(&e);
+    let project = registry.register_project(
+        &admin,
+        &String::from_str(&e, "Outlier Filter Basin"),
+        &String::from_str(&e, "VWBC-OUTL26"),
+        &String::from_str(&e, "HB06-1060000303"),
+        &0,
+        &0,
+        &String::from_str(&e, "VWBA-2.0-WETLAND"),
+        &String::from_str(&e, "bafybeioutl"),
+        &owner,
+        &100,
+        &2026,
+        &(5_000 * ONE_CREDIT),
+    );
+    registry.update_status(&admin, &project.id, &String::from_str(&e, "active"));
+
+    let mut cfg = oracle.get_config();
+    cfg.min_verifiers = 3;
+    cfg.max_deviation_bps = 1_500; // 15%
+    cfg.min_stake = 100 * ONE_CREDIT;
+    cfg.commit_phase_secs = 10;
+    cfg.challenge_window_secs = 60;
+    cfg.slash_pct_bps = 1_000; // 10%
+    oracle.update_config(&admin, &cfg);
+
+    let sac_admin = StellarAssetClient::new(&e, &staking_token);
+    let v1 = Address::generate(&e);
+    let v2 = Address::generate(&e);
+    let v3 = Address::generate(&e);
+    let v4_outlier = Address::generate(&e);
+    for v in [&v1, &v2, &v3, &v4_outlier] {
+        sac_admin.mint(v, &(100 * ONE_CREDIT));
+        oracle.stake(v, &(100 * ONE_CREDIT));
+        oracle.add_verifier(&admin, v);
+    }
+
+    let r1 = oracle.open_round(
+        &v1,
+        &project.id,
+        &1_750_000_000,
+        &1_750_086_400,
+        &BytesN::from_array(&e, &[4u8; 32]),
+    );
+    let cid = String::from_str(&e, "bafybeioutlierev");
+    let entries = [
+        (&v1, 100 * ONE_CREDIT, [1u8; 32]),
+        (&v2, 102 * ONE_CREDIT, [2u8; 32]),
+        (&v3, 100 * ONE_CREDIT, [3u8; 32]),
+        (&v4_outlier, 500 * ONE_CREDIT, [4u8; 32]),
+    ];
+
+    for (v, val, salt_arr) in entries {
+        let salt = BytesN::from_array(&e, &salt_arr);
+        let c = oracle.commitment_hash(&project.id, &r1, &1, &val, &0, &0, &cid, &salt);
+        oracle.commit_claim(v, &project.id, &r1, &1, &c);
+    }
+
+    e.ledger().set_timestamp(1_750_000_020);
+    oracle.begin_reveal(&project.id, &r1);
+    e.ledger().set_sequence_number(102);
+
+    // Reveal outlier first, then 2 inliers -> only 2 inliers (< 3), stays in Reveal!
+    assert_eq!(
+        oracle.reveal_claim(
+            &v4_outlier,
+            &project.id,
+            &r1,
+            &RevealParams {
+                nonce: 1,
+                net_additional_m3: 500 * ONE_CREDIT,
+                nitrogen_removed_g: 0,
+                phosphorus_removed_g: 0,
+                evidence_cid: cid.clone(),
+                salt: BytesN::from_array(&e, &[4u8; 32]),
+            },
+        ),
+        RoundPhase::Reveal
+    );
+    assert_eq!(
+        oracle.reveal_claim(
+            &v1,
+            &project.id,
+            &r1,
+            &RevealParams {
+                nonce: 1,
+                net_additional_m3: 100 * ONE_CREDIT,
+                nitrogen_removed_g: 0,
+                phosphorus_removed_g: 0,
+                evidence_cid: cid.clone(),
+                salt: BytesN::from_array(&e, &[1u8; 32]),
+            },
+        ),
+        RoundPhase::Reveal
+    );
+    assert_eq!(
+        oracle.reveal_claim(
+            &v2,
+            &project.id,
+            &r1,
+            &RevealParams {
+                nonce: 1,
+                net_additional_m3: 102 * ONE_CREDIT,
+                nitrogen_removed_g: 0,
+                phosphorus_removed_g: 0,
+                evidence_cid: cid.clone(),
+                salt: BytesN::from_array(&e, &[2u8; 32]),
+            },
+        ),
+        RoundPhase::Reveal
+    );
+    // 4th reveal brings inliers to 3 ([100, 102, 100]) -> outlier slashed, PendingChallenge!
+    assert_eq!(
+        oracle.reveal_claim(
+            &v3,
+            &project.id,
+            &r1,
+            &RevealParams {
+                nonce: 1,
+                net_additional_m3: 100 * ONE_CREDIT,
+                nitrogen_removed_g: 0,
+                phosphorus_removed_g: 0,
+                evidence_cid: cid,
+                salt: BytesN::from_array(&e, &[3u8; 32]),
+            },
+        ),
+        RoundPhase::PendingChallenge
+    );
+
+    let round = oracle.get_round(&project.id, &r1).unwrap();
+    assert_eq!(round.proposed_additional_m3, 100 * ONE_CREDIT);
+    assert_eq!(round.reveals.len(), 3);
+
+    let stake_tok = TokenClient::new(&e, &staking_token);
+    assert_eq!(stake_tok.balance(&treasury), 10 * ONE_CREDIT);
+    assert_eq!(oracle.get_stake(&v4_outlier).amount, 90 * ONE_CREDIT);
+    assert_eq!(oracle.get_stake(&v1).amount, 100 * ONE_CREDIT);
+}
+
+#[test]
+fn test_outlier_causes_rejection_when_window_expires_without_inlier_quorum() {
+    let (e, admin, treasury, registry, oracle, _retirements, _gov, staking_token) =
+        deploy_full_stack();
+    let owner = Address::generate(&e);
+    let project = registry.register_project(
+        &admin,
+        &String::from_str(&e, "Outlier Reject Basin"),
+        &String::from_str(&e, "VWBC-OUTR26"),
+        &String::from_str(&e, "HB06-1060000304"),
+        &0,
+        &0,
+        &String::from_str(&e, "VWBA-2.0-WETLAND"),
+        &String::from_str(&e, "bafybeioutr"),
+        &owner,
+        &100,
+        &2026,
+        &(5_000 * ONE_CREDIT),
+    );
+    registry.update_status(&admin, &project.id, &String::from_str(&e, "active"));
+
+    let mut cfg = oracle.get_config();
+    cfg.min_verifiers = 3;
+    cfg.max_deviation_bps = 1_500;
+    cfg.min_stake = 100 * ONE_CREDIT;
+    cfg.commit_phase_secs = 10;
+    cfg.max_reveal_ledgers = 20;
+    cfg.slash_pct_bps = 1_000;
+    oracle.update_config(&admin, &cfg);
+
+    let sac_admin = StellarAssetClient::new(&e, &staking_token);
+    let v1 = Address::generate(&e);
+    let v2 = Address::generate(&e);
+    let v3_outlier = Address::generate(&e);
+    for v in [&v1, &v2, &v3_outlier] {
+        sac_admin.mint(v, &(100 * ONE_CREDIT));
+        oracle.stake(v, &(100 * ONE_CREDIT));
+        oracle.add_verifier(&admin, v);
+    }
+
+    let r1 = oracle.open_round(
+        &v1,
+        &project.id,
+        &1_750_000_000,
+        &1_750_086_400,
+        &BytesN::from_array(&e, &[5u8; 32]),
+    );
+    let cid = String::from_str(&e, "bafybeioutr");
+    for (v, val, salt_arr) in [
+        (&v1, 100 * ONE_CREDIT, [1u8; 32]),
+        (&v2, 100 * ONE_CREDIT, [2u8; 32]),
+        (&v3_outlier, 500 * ONE_CREDIT, [3u8; 32]),
+    ] {
+        let salt = BytesN::from_array(&e, &salt_arr);
+        let c = oracle.commitment_hash(&project.id, &r1, &1, &val, &0, &0, &cid, &salt);
+        oracle.commit_claim(v, &project.id, &r1, &1, &c);
+    }
+
+    e.ledger().set_timestamp(1_750_000_020);
+    oracle.begin_reveal(&project.id, &r1);
+    e.ledger().set_sequence_number(102);
+
+    for (v, val, salt_arr) in [
+        (&v1, 100 * ONE_CREDIT, [1u8; 32]),
+        (&v2, 100 * ONE_CREDIT, [2u8; 32]),
+        (&v3_outlier, 500 * ONE_CREDIT, [3u8; 32]),
+    ] {
+        oracle.reveal_claim(
+            v,
+            &project.id,
+            &r1,
+            &RevealParams {
+                nonce: 1,
+                net_additional_m3: val,
+                nitrogen_removed_g: 0,
+                phosphorus_removed_g: 0,
+                evidence_cid: cid.clone(),
+                salt: BytesN::from_array(&e, &salt_arr),
+            },
+        );
+    }
+
+    // Still in Reveal because only 2 inliers < 3
+    assert_eq!(
+        oracle.get_round(&project.id, &r1).unwrap().phase,
+        RoundPhase::Reveal
+    );
+
+    // Reveal window expires -> finalize_round rejects, slashes outlier, clears ActiveRound
+    e.ledger().set_sequence_number(130);
+    assert!(oracle.finalize_round(&project.id, &r1).is_none());
+    assert_eq!(
+        oracle.get_round(&project.id, &r1).unwrap().phase,
+        RoundPhase::Rejected
+    );
+    assert_eq!(oracle.get_active_round(&project.id), None);
+
+    let stake_tok = TokenClient::new(&e, &staking_token);
+    assert_eq!(stake_tok.balance(&treasury), 10 * ONE_CREDIT);
+    assert_eq!(oracle.get_stake(&v3_outlier).amount, 90 * ONE_CREDIT);
+}
+
+#[test]
+#[should_panic(expected = "unauthorized")]
+fn test_upgrade_rejects_non_admin_project_registry() {
+    let (e, _admin, _treasury, registry, _oracle, _retirements, _gov, _staking_token) =
+        deploy_full_stack();
+    let attacker = Address::generate(&e);
+    registry.upgrade(&attacker, &BytesN::from_array(&e, &[9u8; 32]));
+}
+
+#[test]
+#[should_panic(expected = "unauthorized")]
+fn test_upgrade_rejects_non_admin_mrv_oracle() {
+    let (e, _admin, _treasury, _registry, oracle, _retirements, _gov, _staking_token) =
+        deploy_full_stack();
+    let attacker = Address::generate(&e);
+    oracle.upgrade(&attacker, &BytesN::from_array(&e, &[9u8; 32]));
+}
+
+#[test]
+#[should_panic(expected = "unauthorized")]
+fn test_upgrade_rejects_non_admin_retirement_registry() {
+    let (e, _admin, _treasury, _registry, _oracle, retirements, _gov, _staking_token) =
+        deploy_full_stack();
+    let attacker = Address::generate(&e);
+    retirements.upgrade(&attacker, &BytesN::from_array(&e, &[9u8; 32]));
+}
+
+#[test]
+#[should_panic(expected = "unauthorized")]
+fn test_upgrade_rejects_non_admin_governance() {
+    let (e, _admin, _treasury, _registry, _oracle, _retirements, gov, _staking_token) =
+        deploy_full_stack();
+    let attacker = Address::generate(&e);
+    gov.upgrade(&attacker, &BytesN::from_array(&e, &[9u8; 32]));
+}
+
+#[test]
+#[should_panic(expected = "InvalidAction")]
+fn test_upgrade_rejects_non_admin_credit_token() {
+    let (e, admin, _treasury, registry, _oracle, _retirements, _gov, _staking_token) =
+        deploy_full_stack();
+    let owner = Address::generate(&e);
+    let attacker = Address::generate(&e);
+    let project = registry.register_project(
+        &admin,
+        &String::from_str(&e, "Upgrade Guard Basin"),
+        &String::from_str(&e, "VWBC-UPGR26"),
+        &String::from_str(&e, "HB06-1060000305"),
+        &0,
+        &0,
+        &String::from_str(&e, "VWBA-2.0-WETLAND"),
+        &String::from_str(&e, "bafybeiupgr"),
+        &owner,
+        &100,
+        &2026,
+        &(5_000 * ONE_CREDIT),
+    );
+    let token = CreditTokenClient::new(&e, &project.credit_token);
+    token.upgrade(&attacker, &BytesN::from_array(&e, &[9u8; 32]));
+}

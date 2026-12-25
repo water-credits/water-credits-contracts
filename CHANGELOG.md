@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Admin-gated `upgrade(admin, new_wasm_hash)`** across all 5 contracts (`credit_token`, `project_registry`, `mrv_oracle`, `retirement_registry`, `governance`) using `soroban-sdk 30.1.0` `update_current_contract(ContractExecutable::Wasm(...))` and emitting `ContractUpgradedEvent`.
+- **Non-overlapping MRV reporting periods** in `mrv_oracle` via `ActiveRound(project_id)` and `LastFinalizedPeriodEnd(project_id)` plus read-only getters `get_active_round` and `get_last_finalized_period_end`.
+- **Outlier filtering & proportional slashing** in `mrv_oracle` enforcing `OracleConfig::max_deviation_bps` with `OutlierDetectedEvent`.
+
 ## [2.0.0] - 2026-12-25
 
 ### Added

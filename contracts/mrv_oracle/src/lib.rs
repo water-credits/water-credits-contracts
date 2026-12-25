@@ -117,6 +117,26 @@ pub struct VerifierStakedEvent {
     pub amount: i128,
 }
 
+#[contractevent(topics = ["outlier_detected"])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct OutlierDetectedEvent {
+    #[topic]
+    pub project_id: BytesN<32>,
+    #[topic]
+    pub verifier: Address,
+    pub round_id: u64,
+    pub reported_m3: i128,
+    pub median_m3: i128,
+    pub deviation_bps: u32,
+}
+
+#[contractevent(topics = ["contract_upgraded"])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContractUpgradedEvent {
+    pub admin: Address,
+    pub new_wasm_hash: BytesN<32>,
+}
+
 // ── Data Types ──
 
 #[contracttype]
@@ -250,6 +270,8 @@ pub enum DataKey {
     VerifierMissedReveals(Address),
     VerifierFinalizedCount(Address),
     ProjectRoundCount(BytesN<32>),
+    ActiveRound(BytesN<32>),
+    LastFinalizedPeriodEnd(BytesN<32>),
     Round(BytesN<32>, u64),
     Commitment(BytesN<32>, u64, Address),
     RevealedFlag(BytesN<32>, u64, Address),
@@ -592,6 +614,18 @@ impl MrvOracle {
         extend_instance_ttl(&e);
     }
 
+    pub fn upgrade(e: Env, admin: Address, new_wasm_hash: BytesN<32>) {
+        require_admin(&e, &admin);
+        extend_instance_ttl(&e);
+        e.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash.clone()));
+        ContractUpgradedEvent {
+            admin,
+            new_wasm_hash,
+        }
+        .publish(&e);
+    }
+
     pub fn pause(e: Env, caller: Address) {
         caller.require_auth();
         let admin = read_admin(&e);
@@ -774,10 +808,24 @@ impl MrvOracle {
             panic!("project is not active");
         }
 
+        let active_key = DataKey::ActiveRound(project_id.clone());
+        if e.storage().persistent().has(&active_key) {
+            panic!("project already has an active MRV round");
+        }
+
+        let last_end_key = DataKey::LastFinalizedPeriodEnd(project_id.clone());
+        if let Some(last_end) = e.storage().persistent().get::<_, u64>(&last_end_key) {
+            if period_start < last_end {
+                panic!("overlapping MRV reporting period");
+            }
+        }
+
         let cnt_key = DataKey::ProjectRoundCount(project_id.clone());
         let round_id: u64 = e.storage().persistent().get(&cnt_key).unwrap_or(0) + 1;
         e.storage().persistent().set(&cnt_key, &round_id);
         extend_persistent_ttl(&e, &cnt_key);
+        e.storage().persistent().set(&active_key, &round_id);
+        extend_persistent_ttl(&e, &active_key);
 
         let round = RoundState {
             round_id,
@@ -995,7 +1043,7 @@ impl MrvOracle {
         .publish(&e);
 
         if round.reveals.len() >= config.min_verifiers {
-            Self::compute_consensus_and_enter_challenge(&e, &mut round, &config);
+            Self::compute_consensus_and_enter_challenge(&e, &mut round, &config, false);
         }
 
         let phase = round.phase;
@@ -1072,6 +1120,9 @@ impl MrvOracle {
 
         if uphold_dispute {
             round.phase = RoundPhase::Rejected;
+            e.storage()
+                .persistent()
+                .remove(&DataKey::ActiveRound(project_id.clone()));
             let mut slashed_count: u32 = 0;
             if slash_verifiers {
                 for i in 0..round.reveals.len() {
@@ -1132,12 +1183,15 @@ impl MrvOracle {
                 }
                 Self::penalize_non_revealers(&e, &project_id, round_id, &config);
                 if round.reveals.len() >= config.min_verifiers {
-                    Self::compute_consensus_and_enter_challenge(&e, &mut round, &config);
+                    Self::compute_consensus_and_enter_challenge(&e, &mut round, &config, true);
                     e.storage().persistent().set(&round_key, &round);
                     extend_persistent_ttl(&e, &round_key);
                     None
                 } else {
                     round.phase = RoundPhase::Rejected;
+                    e.storage()
+                        .persistent()
+                        .remove(&DataKey::ActiveRound(project_id.clone()));
                     e.storage().persistent().set(&round_key, &round);
                     extend_persistent_ttl(&e, &round_key);
                     RoundRejectedEvent {
@@ -1162,6 +1216,22 @@ impl MrvOracle {
             extend_persistent_ttl(&e, &key);
         }
         r
+    }
+
+    pub fn get_active_round(e: Env, project_id: BytesN<32>) -> Option<u64> {
+        let key = DataKey::ActiveRound(project_id);
+        let active: Option<u64> = e.storage().persistent().get(&key);
+        if active.is_some() {
+            extend_persistent_ttl(&e, &key);
+        }
+        active
+    }
+
+    pub fn get_last_finalized_period_end(e: Env, project_id: BytesN<32>) -> u64 {
+        e.storage()
+            .persistent()
+            .get(&DataKey::LastFinalizedPeriodEnd(project_id))
+            .unwrap_or(0)
     }
 
     pub fn project_round_count(e: Env, project_id: BytesN<32>) -> u64 {
@@ -1219,18 +1289,99 @@ impl MrvOracle {
         e: &Env,
         round: &mut RoundState,
         config: &OracleConfig,
+        window_closed: bool,
     ) {
         let mut vol_vals = Vec::new(e);
+        for i in 0..round.reveals.len() {
+            vol_vals.push_back(round.reveals.get(i).unwrap().net_additional_m3);
+        }
+        let raw_median_m3 = median_i128(&vol_vals);
+
+        let consensus_reveals = if config.max_deviation_bps > 0 && raw_median_m3 > 0 {
+            let mut inliers = Vec::new(e);
+            let mut outliers: Vec<(RevealedEntry, u32)> = Vec::new(e);
+
+            for i in 0..round.reveals.len() {
+                let entry = round.reveals.get(i).unwrap();
+                let diff = (entry.net_additional_m3 - raw_median_m3).abs();
+                let dev_i128 = diff.saturating_mul(BPS_DENOMINATOR) / raw_median_m3;
+                let dev_bps = if dev_i128 > u32::MAX as i128 {
+                    u32::MAX
+                } else {
+                    dev_i128 as u32
+                };
+
+                if dev_bps > config.max_deviation_bps {
+                    outliers.push_back((entry, dev_bps));
+                } else {
+                    inliers.push_back(entry);
+                }
+            }
+
+            if inliers.len() < config.min_verifiers {
+                if !window_closed {
+                    return;
+                }
+                let mut slashed_count: u32 = 0;
+                for i in 0..outliers.len() {
+                    let (outlier, dev_bps) = outliers.get(i).unwrap();
+                    OutlierDetectedEvent {
+                        project_id: round.project_id.clone(),
+                        verifier: outlier.verifier.clone(),
+                        round_id: round.round_id,
+                        reported_m3: outlier.net_additional_m3,
+                        median_m3: raw_median_m3,
+                        deviation_bps: dev_bps,
+                    }
+                    .publish(e);
+                    if apply_proportional_slash(e, &outlier.verifier, config, 1) > 0 {
+                        slashed_count += 1;
+                    }
+                }
+                round.phase = RoundPhase::Rejected;
+                e.storage()
+                    .persistent()
+                    .remove(&DataKey::ActiveRound(round.project_id.clone()));
+                RoundRejectedEvent {
+                    project_id: round.project_id.clone(),
+                    round_id: round.round_id,
+                    slashed_verifiers: slashed_count,
+                }
+                .publish(e);
+                return;
+            }
+
+            for i in 0..outliers.len() {
+                let (outlier, dev_bps) = outliers.get(i).unwrap();
+                OutlierDetectedEvent {
+                    project_id: round.project_id.clone(),
+                    verifier: outlier.verifier.clone(),
+                    round_id: round.round_id,
+                    reported_m3: outlier.net_additional_m3,
+                    median_m3: raw_median_m3,
+                    deviation_bps: dev_bps,
+                }
+                .publish(e);
+                apply_proportional_slash(e, &outlier.verifier, config, 1);
+            }
+
+            inliers
+        } else {
+            round.reveals.clone()
+        };
+
+        let mut inlier_vol = Vec::new(e);
         let mut n_vals = Vec::new(e);
         let mut p_vals = Vec::new(e);
-        for i in 0..round.reveals.len() {
-            let entry = round.reveals.get(i).unwrap();
-            vol_vals.push_back(entry.net_additional_m3);
+        for i in 0..consensus_reveals.len() {
+            let entry = consensus_reveals.get(i).unwrap();
+            inlier_vol.push_back(entry.net_additional_m3);
             n_vals.push_back(entry.nitrogen_removed_g);
             p_vals.push_back(entry.phosphorus_removed_g);
         }
 
-        round.proposed_additional_m3 = median_i128(&vol_vals);
+        round.reveals = consensus_reveals;
+        round.proposed_additional_m3 = median_i128(&inlier_vol);
         round.proposed_nitrogen_g = median_i128(&n_vals);
         round.proposed_phosphorus_g = median_i128(&p_vals);
         round.proposed_evidence_cid = consensus_evidence_cid(e, &round.reveals);
@@ -1317,6 +1468,14 @@ impl MrvOracle {
 
         let finalized_at = e.ledger().timestamp();
         round.phase = RoundPhase::Finalized;
+        e.storage()
+            .persistent()
+            .remove(&DataKey::ActiveRound(round.project_id.clone()));
+        let last_end_key = DataKey::LastFinalizedPeriodEnd(round.project_id.clone());
+        let prev_end: u64 = e.storage().persistent().get(&last_end_key).unwrap_or(0);
+        let next_end = prev_end.max(round.period_end);
+        e.storage().persistent().set(&last_end_key, &next_end);
+        extend_persistent_ttl(e, &last_end_key);
 
         let claim = VerifiedClaim {
             round_id: round.round_id,

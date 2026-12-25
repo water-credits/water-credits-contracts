@@ -90,6 +90,13 @@ pub struct AdminTransferredEvent {
     pub new_admin: Address,
 }
 
+#[contractevent(topics = ["contract_upgraded"])]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContractUpgradedEvent {
+    pub admin: Address,
+    pub new_wasm_hash: BytesN<32>,
+}
+
 // ── Data Types ──
 
 #[contracttype]
@@ -761,6 +768,18 @@ impl CreditToken {
         .publish(&e);
     }
 
+    pub fn upgrade(e: Env, admin: Address, new_wasm_hash: BytesN<32>) {
+        require_admin(&e, &admin);
+        extend_instance_ttl(&e);
+        e.deployer()
+            .update_current_contract(soroban_sdk::ContractExecutable::Wasm(new_wasm_hash.clone()));
+        ContractUpgradedEvent {
+            admin,
+            new_wasm_hash,
+        }
+        .publish(&e);
+    }
+
     // ── Read-Only Queries ──
 
     pub fn paused(e: Env) -> bool {
@@ -918,5 +937,13 @@ mod tests {
             &2,
             &String::from_str(&e, "bafy2"),
         );
+    }
+
+    #[test]
+    #[should_panic(expected = "unauthorized")]
+    fn test_upgrade_rejects_non_admin() {
+        let (e, _admin, _minter, client) = setup();
+        let attacker = Address::generate(&e);
+        client.upgrade(&attacker, &BytesN::from_array(&e, &[9u8; 32]));
     }
 }
